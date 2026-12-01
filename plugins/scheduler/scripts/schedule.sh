@@ -1824,6 +1824,9 @@ cmd_reply() {
     elif [[ -z "${CLAUDE_BIN:-}" || ! -x "$CLAUDE_BIN" ]]; then
         echo "no claude binary recorded; run schedule.sh sync" >"$dir/reply-$n.stderr"; : >"$dir/reply-$n.json"; rc=127
     else
+        # A reach: remote run holds its session in the background, and claude will not resume a session
+        # held there ("That session is running in the background"), so it is stopped before the resume.
+        reach_stop "$dir"
         ( cd "$t_cwd" && export AW_HEADLESS_RUN=1 CLOSEOUT_DISABLED=1 RWT_BILLING_GUARD=1 && unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT \
             && run_with_timeout "$secs" "$dir/reply-$n.stream" "$dir/reply-$n.stderr" "$dir/reply-$n.txt" \
                 "$CLAUDE_BIN" -p --output-format stream-json --verbose --resume "$sid" ${TA[@]+"${TA[@]}"} )

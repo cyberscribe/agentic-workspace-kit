@@ -33,8 +33,11 @@ if [ "$1 $2" = "mcp list" ]; then
 fi
 if [ "$1 $2" = "auth status" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"pro"}'; exit 0; fi
 # A background session (reach: remote) and its stop, as claude prints them: the short id is the third word.
-if [ "$1" = "--bg" ]; then echo "$*" >>"$d/bg-calls"; echo "backgrounded · stubbg (idle — send a prompt to start)"; exit 0; fi
-if [ "$1" = "stop" ]; then echo "$*" >>"$d/stop-calls"; [ -f "$d/stop-fail" ] && exit 1; exit 0; fi
+# While a background session is held, claude refuses to resume it, as the real one does.
+if [ "$1" = "--bg" ]; then echo "$*" >>"$d/bg-calls"; touch "$d/bg-held"; echo "backgrounded · stubbg (idle — send a prompt to start)"; exit 0; fi
+if [ "$1" = "stop" ]; then echo "$*" >>"$d/stop-calls"; [ -f "$d/stop-fail" ] && exit 1; rm -f "$d/bg-held"; exit 0; fi
+case " $* " in *" -p "*" --resume "*) if [ -f "$d/bg-held" ]; then
+    echo "Error: That session is running in the background (stubbg)." >&2; exit 1; fi ;; esac
 printf '%s\n' "$@" >"$d/last-args"; cat >"$d/last-stdin"; env >"$d/last-env"; pwd >"$d/last-pwd"
 # The stream's first event names the API key source: none is the subscription login.
 if [ "$mode" = apikey ]; then
@@ -116,7 +119,7 @@ s26_x() {
         "$st_bash" "$s26_sh" "$@"
 }
 s26_mode() { printf '%s\n' "$1" >"$s26/bin/mode"; rm -f "$s26/bin/failed"; }
-s26_reset() { rm -rf "${s26:?}/cfg" "$s26/data" "$s26/LaunchAgents"/* "$s26/systemd"/* "$s26/bin"/*.log "$s26/bin/loaded" "$s26/bin/active" "$s26/bin/crontab.txt"; }
+s26_reset() { rm -rf "${s26:?}/cfg" "$s26/data" "$s26/bin/bg-held" "$s26/LaunchAgents"/* "$s26/systemd"/* "$s26/bin"/*.log "$s26/bin/loaded" "$s26/bin/active" "$s26/bin/crontab.txt"; }
 # s26_says <text> <args...>: schedule.sh's output holds the text. The suite runs under pipefail, so
 # output is captured rather than piped into grep -q, which would stop the writer early.
 s26_says() { local t="$1" o; shift; o="$(s26_x "$@" 2>&1)"; [[ "$o" == *"$t"* ]]; }
@@ -1377,9 +1380,11 @@ s26_run remote1
 grep -q -- '--remote-control remote1' "$s26/bin/bg-calls" 2>/dev/null || s26_bad+="no background session with Remote Control was started"$'\n'
 s26_x reply remote1 'fine' >/dev/null 2>&1
 grep -qx 'stop stubbg' "$s26/bin/stop-calls" 2>/dev/null || s26_bad+="answering the run did not stop its session"$'\n'
+# The session is stopped before the resume, so the reply goes through rather than being refused.
+[[ "$(s26_meta remote1 status)" == ok ]] || s26_bad+="a reply to a remote run did not settle ok: $(cat "$(s26_last remote1)"reply-1.stderr 2>/dev/null)"$'\n'
 s26_says "reach 'phone' is not desktop or remote" create reachy --schedule '0 7 * * *' --cwd "$s26/work" --prompt hi --reach phone \
     || s26_bad+="a bad reach value is not refused by create"$'\n'
-empty "26 reach: a remote run starts a background session with Remote Control on and its answer stops it; a bad reach value is refused" "$s26_bad"
+empty "26 reach: a remote run starts a background session with Remote Control on, and a reply stops it before resuming, so the reply goes through; a bad reach value is refused" "$s26_bad"
 
 # --- reach: the sweep ends a remote session once its run is over, by sync, doctor and every runner start --
 # A run answered without its stop, a runner start, a run past its window. The stub logs each stop, so a
