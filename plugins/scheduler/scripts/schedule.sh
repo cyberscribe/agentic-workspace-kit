@@ -1558,7 +1558,7 @@ cmd_exec() {
         local c; c="$(json_field "$dir/attempt-$a.json" total_cost_usd)"
         [[ "$c" =~ ^[0-9.eE+-]+$ ]] && cost="$(awk -v a="$cost" -v b="$c" 'BEGIN { printf "%.4f", a + b }')"
         if [[ $rc -eq 0 && "$(json_field "$dir/attempt-$a.json" is_error)" != true ]]; then st=ok
-        elif [[ $rc -eq 124 ]]; then st=timeout
+        elif [[ $rc -eq 124 ]]; then st="timeout"
         else st=failed; fi
         # Judged in full, per attempt. A refusal the run stopped at makes it denied; one it carried on
         # past is counted and named, and leaves it ok. A plan-mode look is not judged against the task.
@@ -1841,7 +1841,7 @@ cmd_reply() {
     [[ "$c" =~ ^[0-9.eE+-]+$ ]] && cost="$(awk -v a="${cost:-0}" -v b="$c" 'BEGIN { printf "%.4f", a + b }')"
     if [[ $rc -eq 0 && "$(json_field "$dir/reply-$n.json" is_error)" != true ]]; then st=ok
     elif [[ $rc -eq 125 ]]; then st=refused; else
-        if [[ $rc -eq 124 ]]; then st=timeout; else st=failed; fi; fi
+        if [[ $rc -eq 124 ]]; then st="timeout"; else st=failed; fi; fi
     [[ $rc -eq 125 && -z "$BR" ]] && printf 'reason=refused: api billing: the init event named apiKeySource %s, not the login\n' "$auth" >>"$dir/meta"
     [[ -n "$BR" ]] && printf 'reason=refused: api billing: %s\n' "$BR" >>"$dir/meta"
     printf 'auth=%s\n' "${auth:-unknown}" >>"$dir/meta"

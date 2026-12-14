@@ -755,7 +755,7 @@ watch() {
     local started; started=$(date +%s); wstatus=""
     while kill -0 "$pid" 2>/dev/null; do
         if [[ -z "$wstatus" && $(( $(date +%s) - started )) -ge $1 ]]; then
-            kill "$pid" 2>/dev/null; wstatus=timeout
+            kill "$pid" 2>/dev/null; wstatus="timeout"
         fi
         sleep 0.2
     done
@@ -1164,7 +1164,7 @@ for line in sys.stdin:
                     fi
                 fi
                 if [[ -z "$status" && $(( $(date +%s) - started )) -ge $timeout ]]; then
-                    kill "$pid" 2>/dev/null; status=timeout
+                    kill "$pid" 2>/dev/null; status="timeout"
                 fi
                 sleep 0.2
             done

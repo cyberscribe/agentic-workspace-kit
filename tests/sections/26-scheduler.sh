@@ -1563,11 +1563,16 @@ s26_mk interval 'every 2h'
 # Weekly tasks get a window a day short of the next fire, 6 days: 30 hours late runs, 150 is missed;
 # a duration in catch_up caps it (24h: 30 hours late is missed).
 s26_weekly() { printf '%s %s * * %s' "$((10#$(s26_at "$1" %M)))" "$((10#$(s26_at "$1" %H)))" "$(s26_at "$1" %w)"; }
-s26_t30=$((s26_now_e - 30 * 3600)) s26_t150=$((s26_now_e - 150 * 3600)) s26_tcap=$s26_t30
-for s26_w in 30 150 cap; do
-    s26_tw="s26_t$s26_w"; s26_mk "weekly$s26_w" "$(s26_weekly "${!s26_tw}")" $([[ $s26_w == cap ]] && echo --catch-up 24h)
-    printf '%s\tactive\t%s\n' "$((s26_now_e - 8 * 86400))" "$(s26_weekly "${!s26_tw}")" >"$s26/data/state/weekly$s26_w.events"
-done
+s26_t30=$((s26_now_e - 30 * 3600)) s26_t150=$((s26_now_e - 150 * 3600))
+# s26_owed_weekly <name> <fire epoch> [flags...]: a weekly task at that fire, active for 8 days.
+s26_owed_weekly() {
+    local n="$1" sched; sched="$(s26_weekly "$2")"; shift 2
+    s26_mk "$n" "$sched" "$@"
+    printf '%s\tactive\t%s\n' "$((s26_now_e - 8 * 86400))" "$sched" >"$s26/data/state/$n.events"
+}
+s26_owed_weekly weekly30 "$s26_t30"
+s26_owed_weekly weekly150 "$s26_t150"
+s26_owed_weekly weeklycap "$s26_t30" --catch-up 24h
 s26_due10="$(s26_at "$s26_t10" '%Y-%m-%d %H:%M')" s26_due13="$(s26_at "$s26_t13" '%Y-%m-%d %H:%M')"
 s26_due30="$(s26_at "$s26_t30" '%Y-%m-%d %H:%M')" s26_due150="$(s26_at "$s26_t150" '%Y-%m-%d %H:%M')"
 rm -f "$s26/data/state/session-seen"

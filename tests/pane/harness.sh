@@ -124,7 +124,7 @@ STUB
         env "${env[@]}" bash "$KIT/plugins/scheduler/scripts/schedule.sh" run "$(sed -n 1p "$d/names")" >/dev/null 2>&1
         env "${env[@]}" bash "$KIT/plugins/scheduler/scripts/schedule.sh" run "$(sed -n 3p "$d/names")" >/dev/null 2>&1
         for i in $(seq 1 30); do
-            env "${env[@]}" bash "$KIT/plugins/scheduler/scripts/schedule.sh" list | grep -q running || break
+            grep -q running < <(env "${env[@]}" bash "$KIT/plugins/scheduler/scripts/schedule.sh" list) || break
             nap 0.5
         done
     fi
@@ -226,7 +226,7 @@ open_pane() {  # open_pane <session>
     tmux send-keys -t "$1" Enter; nap 1
     # The first read of a large scheduler takes a few seconds; the pane says Loading until it lands.
     local i
-    for i in $(seq 1 30); do tmux capture-pane -p -t "$1" | grep -q 'Loading the scheduled tasks' || break; nap 0.5; done
+    for i in $(seq 1 30); do grep -q 'Loading the scheduled tasks' < <(tmux capture-pane -p -t "$1") || break; nap 0.5; done
     nap 0.5
 }
 
@@ -236,7 +236,7 @@ entry_digit() { [[ "$(grep -c . "$1" 2>/dev/null)" -ge 2 ]] && echo 2 || echo 1;
 
 claude_alive() {  # claude_alive <session>: is claude still running on the session's terminal?
     local tty; tty="$(tmux display -p -t "$1" '#{pane_tty}' 2>/dev/null | sed 's#/dev/##')"
-    [[ -n "$tty" ]] && ps -t "$tty" -o command= 2>/dev/null | grep -q '^claude'
+    [[ -n "$tty" ]] && grep -q '^claude' < <(ps -t "$tty" -o command= 2>/dev/null)
 }
 
 # has_name <text> <name> <names file>: the text shows the task's name, whole or cut short with "…" (a narrow
@@ -338,7 +338,7 @@ run_cell() {  # run_cell <fixture n> <cols>x<rows> <mode>
     # R9: actions drawn side by side on one line are a row a person reaches across with Left and Right, so Right
     # has to move the ring along it; actions one under another are reached with Up and Down (R8).
     esc_close "$s" "$cols" "$dir" >/dev/null; open_pane "$s"; key "$s" "$(entry_digit "$names")" 1.2; frame "$s" "$cols" "$dir/r9.txt"
-    if text_of "$dir/r9.txt" | grep -qE '[a-z]: [a-z]+( [a-z]+)? +[a-z]: [a-z]'; then
+    if grep -qE '[a-z]: [a-z]+( [a-z]+)? +[a-z]: [a-z]' < <(text_of "$dir/r9.txt"); then
         local r9from="$F_RING"
         key "$s" Right 0.6; frame "$s" "$cols" "$dir/r9.txt"
         [[ -n "$F_RING" && "$F_RING" != "$r9from" ]] && record "$cell" R9-row-right pass "'$r9from' to '$F_RING'" \
@@ -354,7 +354,7 @@ run_cell() {  # run_cell <fixture n> <cols>x<rows> <mode>
     # Reopen after a turn: the pane opens in the same place.
     if [[ $TURN -eq 1 ]]; then
         tmux send-keys -t "$s" C-a C-k; tmux send-keys -t "$s" -l 'Reply with the single word OK.'; nap 0.3; tmux send-keys -t "$s" Enter
-        for i in $(seq 1 60); do tmux capture-pane -p -t "$s" | grep -qE "^⏺ OK" && break; nap 1; done
+        for i in $(seq 1 60); do grep -qE "^⏺ OK" < <(tmux capture-pane -p -t "$s") && break; nap 1; done
         open_pane "$s"; frame "$s" "$cols" "$dir/after-turn.txt"
         if [[ "$mode" == classic ]]; then
             [[ "$F_TOP" == 0 && "$F_DOCK" == 0 ]] && record "$cell" R4-after-turn pass "" || record "$cell" R4-after-turn fail "top=$F_TOP dock=$F_DOCK"
@@ -438,7 +438,7 @@ random_keys() {  # random_keys <session> <cols> <dir> <cell> <seed> <names>
         else
             # The letters this view draws as keys ("r: run now"); a short pane's log view draws none, and a
             # letter it does not draw goes to the prompt, as with any pane.
-            for d in r p l b; do text_of "$dir/rk.txt" | grep -qE "(^|[ │])$d: " && pool+=("$d"); done
+            for d in r p l b; do grep -qE "(^|[ │])$d: " < <(text_of "$dir/rk.txt") && pool+=("$d"); done
         fi
         k="${pool[RANDOM % ${#pool[@]}]}"
         key "$s" "$k" 0.35
