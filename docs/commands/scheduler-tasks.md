@@ -41,8 +41,8 @@ failed runs in a row the task pauses itself, with the reason in its file. `log <
 
 **What if the machine was asleep, or off?** launchd starts a calendar job missed during sleep when the
 Mac wakes, and systemd timers catch up at the next start. A fire missed while the machine was off runs
-once at the next login (launchd) or boot (cron) if it is within the task's `catch_up` window, 12h by
-default; otherwise it is reported as missed, at session start and through `notify`. `runs` marks such a
+once at the next login (launchd) or boot (cron) if it is within the task's `catch_up` window: by
+default up to a day short of the next fire, never under half the gap (6 days weekly, 12h daily); otherwise it is reported as missed, at session start and through `notify`. `runs` marks such a
 run `late`, and `doctor` gives the `pmset` wake command to run yourself. A run already going is never
 doubled.
 

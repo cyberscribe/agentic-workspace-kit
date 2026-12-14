@@ -108,7 +108,7 @@ complete one. The file is the truth; the scheduler's unit is rendered from it, a
 | `result_to` | | A file the final message is also written to, `{date}` and `{name}` filled in; relative to `cwd`. A reply is appended |
 | `notify`, `notify_on` | none, `failure` | A shell command run after a run, and when to notify (`failure`, `always`, `never`). A desktop notification goes with it |
 | `keep_runs` | `30` | Run folders kept |
-| `catch_up` | `12h` | A fire missed while the machine was off runs once at the next login or boot, if that is within this long of the fire and before half the gap to the next one; `none`: it is reported, not run (below) |
+| `catch_up` | `auto` | A fire missed while the machine was off runs once at the next login or boot, if that is up to a day short of the next fire (never under half the gap): 6 days for a weekly task, 12h for a daily one. A duration (`48h`) caps it further; `none`: it is reported, not run (below) |
 | `created` | | When it was made |
 
 When day of month and day of week are both restricted, a cron schedule fires when either matches,
@@ -155,9 +155,12 @@ no `rtcwake`). It acts only once the machine is on.
 `catchup` looks at each active task's latest due fire, the last one at or before now. If no run started
 at or after it, by the schedule or by hand, and the task was active then, it runs once, as a scheduled
 run that is `late` and carries `catch_up=1`; `report` counts it as late and says it was caught up. It
-runs only inside the task's `catch_up` window (12h by default) and before half the gap to the next fire,
-so a daily task does not run yesterday's fire when today's is close. Only the latest fire is weighed:
-one run per task, however many fires the gap held; the older ones stay in `report` as missed. A run
+runs only inside the task's catch-up window: by default (`auto`) up to a day short of the next fire, but
+never under half the gap to it, so a weekly task has 6 days, a monthly one about 29, a daily one 12h
+and an hourly one 30m, and a daily task does not run yesterday's fire when today's is close. A
+duration in `catch_up` caps that window further. Only the
+latest fire is weighed: one run per task, however many fires the gap held; the older ones stay in
+`report` as missed. A run
 already holding the task's lock is left alone. `every` tasks are not caught up, since they fire again
 within their interval.
 

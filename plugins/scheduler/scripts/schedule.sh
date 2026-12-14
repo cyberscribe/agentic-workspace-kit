@@ -35,7 +35,7 @@ FIELDS="name description schedule timezone status paused_reason cwd model effort
 # Fields a flag may set; name, status, paused_reason and created belong to create, pause and resume.
 SETTABLE="description schedule timezone cwd model effort fallback_model permission_mode allowed_tools disallowed_tools add_dirs chrome requires max_budget_usd timeout retries retry_delay retry_on pause_after_failures verify awaits_reply reply_window reach result_to notify notify_on keep_runs catch_up"
 D_status=active D_permission_mode=dontAsk D_timeout=30m D_retries=1 D_retry_delay=2m D_retry_on=all D_reach=desktop
-D_pause_after_failures=3 D_notify_on=failure D_keep_runs=30 D_reply_window=24h D_catch_up=12h
+D_pause_after_failures=3 D_notify_on=failure D_keep_runs=30 D_reply_window=24h D_catch_up=auto
 LAUNCHD_MAX=400
 LABEL_PREFIX=agentic-workspace.scheduler
 UNIT_PREFIX=aw-scheduler
@@ -566,7 +566,7 @@ validate_task() {
         v="t_$b"; [[ -z "${!v}" ]] || in_list "${!v}" "true false" || VERR+="$b '${!v}' is not true or false"$'\n'
     done
     dur_secs "$(tv reply_window)" || VERR+="reply_window '$(tv reply_window)' is not a duration (24h, 90m)"$'\n'
-    [[ "$(tv catch_up)" == none ]] || dur_secs "$(tv catch_up)" || VERR+="catch_up '$(tv catch_up)' is not a duration (12h, 90m) or none"$'\n'
+    [[ "$(tv catch_up)" == none || "$(tv catch_up)" == auto ]] || dur_secs "$(tv catch_up)" || VERR+="catch_up '$(tv catch_up)' is not a duration (12h, 90m), auto or none"$'\n'
     in_list "$(tv notify_on)" "failure always never" || VERR+="notify_on '$t_notify_on' is not failure, always or never"$'\n'
     in_list "$(tv reach)" "desktop remote" || VERR+="reach '$t_reach' is not desktop or remote"$'\n'
     [[ -n "$T_BODY" ]] || VERR+="the prompt (the body under the front matter) is empty"$'\n'
@@ -1675,7 +1675,7 @@ cmd_exec() {
 # is owed and unanswered, but catch-up is off or the window has passed; CU_WHY says which) or empty, with
 # CU_DUE the fire. Only the latest due fire is weighed, so a task is caught up once, however many fires it missed.
 catchup_decide() {
-    local n="$1" now_e="$2" act d se w next_e nx holder
+    local n="$1" now_e="$2" act d se w gap cap next_e nx holder
     CU="" CU_DUE="" CU_WHY=""
     task_load "$(task_file "$n")" 2>/dev/null || return 0
     validate_task || return 0
@@ -1705,13 +1705,16 @@ catchup_decide() {
     grep -qF "	$DUE	" "$S_DATA/state/$n.missed" 2>/dev/null && return 0
     CU_DUE="$DUE"
     if [[ "$(tv catch_up)" == none ]]; then CU=missed CU_WHY="catch_up is none"; return 0; fi
-    dur_secs "$(tv catch_up)"; w=$DS
-    # Past half the gap to the next fire, the next run is the nearer one, so the missed one is not run.
+    # The window: up to a day short of the next fire, but never under half the gap to it, so a weekly task
+    # has 6 days, a monthly one about 29, a daily one 12h and an hourly one 30m. A duration caps it further.
+    w=-1; [[ "$(tv catch_up)" == auto ]] || { dur_secs "$(tv catch_up)"; w=$DS; }
     now_parts; next_times 1
     nx="${NX%%$'\n'*}"; nx="${nx:0:16}"
     if [[ -n "$nx" ]] && next_e="$(local_to_epoch "$nx")" && [[ -n "$next_e" ]]; then
-        (( (next_e - DUE_E) / 2 < w )) && w=$(( (next_e - DUE_E) / 2 ))
+        gap=$(( next_e - DUE_E )); cap=$(( gap - 86400 )); (( cap < gap / 2 )) && cap=$(( gap / 2 ))
+        (( w < 0 || cap < w )) && w=$cap
     fi
+    (( w < 0 )) && w=86400
     if (( now_e - DUE_E <= w )); then CU=run
     else CU=missed CU_WHY="past its catch-up window of $(fmt_dur "$w")"; fi
 }
@@ -1952,9 +1955,9 @@ Fields (--<field> with hyphens or underscores):
   timezone, chrome (true: --chrome), requires (connector names, for doctor), awaits_reply (true: a
   good run ends awaiting a reply), reply_window (24h), reach (desktop: answer in the app or the terminal;
   remote: a waiting run also starts a Remote Control session, so it can be answered from a phone),
-  result_to (a path; {date} and {name} filled), catch_up (12h: a fire missed while the machine was off
-  runs at the next login or boot if that is within 12h of it and before half the gap to the next fire;
-  none: it is reported, not run)
+  result_to (a path; {date} and {name} filled), catch_up (auto: a fire missed while the machine was off
+  runs at the next login or boot if that is up to a day short of the next fire, never under half the
+  gap: 6d weekly, 12h daily; a duration caps it further; none: it is reported, not run)
 
 Files:
   tasks   the folder 'schedule.sh home' names (default ~/.config/agentic-workspace-kit/scheduler/tasks/)
