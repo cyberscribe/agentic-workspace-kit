@@ -1560,7 +1560,16 @@ s26_mk byhand10 "$(s26_daily "$s26_t10")"; s26_owed byhand10 "$(s26_daily "$s26_
 s26_mk locked10 "$(s26_daily "$s26_t10")"; s26_owed locked10 "$(s26_daily "$s26_t10")"
 mkdir -p "$s26/data/locks/locked10"; printf '%s\n' "$$" >"$s26/data/locks/locked10/pid"
 s26_mk interval 'every 2h'
+# Weekly tasks get a window a day short of the next fire, 6 days: 30 hours late runs, 150 is missed;
+# a duration in catch_up caps it (24h: 30 hours late is missed).
+s26_weekly() { printf '%s %s * * %s' "$((10#$(s26_at "$1" %M)))" "$((10#$(s26_at "$1" %H)))" "$(s26_at "$1" %w)"; }
+s26_t30=$((s26_now_e - 30 * 3600)) s26_t150=$((s26_now_e - 150 * 3600)) s26_tcap=$s26_t30
+for s26_w in 30 150 cap; do
+    s26_tw="s26_t$s26_w"; s26_mk "weekly$s26_w" "$(s26_weekly "${!s26_tw}")" $([[ $s26_w == cap ]] && echo --catch-up 24h)
+    printf '%s\tactive\t%s\n' "$((s26_now_e - 8 * 86400))" "$(s26_weekly "${!s26_tw}")" >"$s26/data/state/weekly$s26_w.events"
+done
 s26_due10="$(s26_at "$s26_t10" '%Y-%m-%d %H:%M')" s26_due13="$(s26_at "$s26_t13" '%Y-%m-%d %H:%M')"
+s26_due30="$(s26_at "$s26_t30" '%Y-%m-%d %H:%M')" s26_due150="$(s26_at "$s26_t150" '%Y-%m-%d %H:%M')"
 rm -f "$s26/data/state/session-seen"
 s26_o="$(s26_x catchup --dry-run 2>&1)"
 [[ "$s26_o" == *"late10: would catch up the fire due $s26_due10"* && "$s26_o" == *"late13: would note the fire due $s26_due13 as missed"* \
@@ -1570,11 +1579,16 @@ s26_o="$(s26_x catchup 2>&1)"
 [[ "$s26_o" == *"late10: catching up the fire due $s26_due10"* ]] || s26_bad+="the owed fire 10 minutes ago was not caught up: $s26_o"$'\n'
 [[ "$(s26_meta late10 trigger) $(s26_meta late10 catch_up) $(s26_meta late10 due) $(s26_meta late10 status)" == "schedule 1 $s26_due10 ok" ]] \
     || s26_bad+="the catch-up run is not a scheduled run with catch_up=1, its due time and ok: $(cat "$(s26_last late10)meta" 2>&1)"$'\n'
-[[ "$s26_o" == *"late13: missed the fire due $s26_due13 (past its catch-up window of 12h00m)"* ]] || s26_bad+="13 hours late was not past the window: $s26_o"$'\n'
+[[ "$s26_o" == *"late13: missed the fire due $s26_due13 (past its catch-up window of 12h00m)"* ]] || s26_bad+="13 hours late was not past a daily task's half-gap window: $s26_o"$'\n'
 [[ -z "$(s26_last late13)" ]] || s26_bad+="a fire past its window ran"$'\n'
 [[ "$(cat "$s26/missed-notified" 2>/dev/null)" == "missed $s26_due13" ]] || s26_bad+="the notify command did not get SCHEDULER_STATUS=missed and the due time: $(cat "$s26/missed-notified" 2>&1)"$'\n'
 [[ "$s26_o" == *"off10: missed the fire due $s26_due10 (catch_up is none)"* && -z "$(s26_last off10)" ]] || s26_bad+="catch_up none ran or was not noted: $s26_o"$'\n'
 [[ "$s26_o" == *"hourly40: missed the fire due"*"(past its catch-up window of 30m)"* ]] || s26_bad+="past half the gap to the next fire was not a miss: $s26_o"$'\n'
+[[ "$s26_o" == *"weekly30: catching up the fire due $s26_due30"* ]] || s26_bad+="a weekly fire 30 hours late was not caught up: $s26_o"$'\n'
+[[ "$s26_o" == *"weekly150: missed the fire due $s26_due150 (past its catch-up window of 6d0h)"* && -z "$(s26_last weekly150)" ]] \
+    || s26_bad+="a weekly fire 150 hours late was not past the 6-day window: $s26_o"$'\n'
+[[ "$s26_o" == *"weeklycap: missed the fire due $s26_due30 (past its catch-up window of 1d0h)"* && -z "$(s26_last weeklycap)" ]] \
+    || s26_bad+="catch_up 24h did not cap a weekly task's window: $s26_o"$'\n'
 for s26_n in fresh10 byhand10 locked10 interval; do
     [[ "$s26_o" != *"$s26_n:"* ]] || s26_bad+="$s26_n was weighed: $s26_o"$'\n'
 done
@@ -1586,7 +1600,7 @@ s26_j="$(s26_x report --json 2>&1)"
 s26_says "caught up a fire missed while the machine was off" report || s26_bad+="report's totals do not name the catch-up"$'\n'
 s26_says "catching up a fire missed while the machine was off" log late10 || s26_bad+="log does not say the run was a catch-up"$'\n'
 s26_o="$(s26_h "$s26_ws" | jq -r '.systemMessage')"
-[[ "$s26_o" == *"hourly40, late13, off10 missed runs while the machine was off (schedule.sh report)"* ]] \
+[[ "$s26_o" == *"hourly40, late13, off10, weekly150, weeklycap missed runs while the machine was off (schedule.sh report)"* ]] \
     || s26_bad+="the session-start line does not name the missed fires: $s26_o"$'\n'
 # A second pass, as at the next login: nothing is run or notified twice.
 s26_o="$(s26_x catchup 2>&1)"
@@ -1595,7 +1609,7 @@ s26_o="$(s26_x catchup 2>&1)"
 s26_backend=systemd
 [[ "$(s26_x catchup 2>&1)" == *"Persistent=true"* ]] || s26_bad+="on systemd catchup does not leave it to Persistent=true"$'\n'
 s26_backend=none
-s26_says "catch_up 'banana' is not a duration (12h, 90m) or none" edit late10 --catch-up banana || s26_bad+="a bad catch_up was accepted"$'\n'
+s26_says "catch_up 'banana' is not a duration (12h, 90m), auto or none" edit late10 --catch-up banana || s26_bad+="a bad catch_up was accepted"$'\n'
 empty "26 catch-up: the latest owed fire runs once, late, as a scheduled run report counts; past its window, past half the gap to the next fire or with catch_up none it is noted, notified (missed) and shown at session start; not owed, answered, locked, interval or systemd tasks are left alone" "$s26_bad"
 
 # The catch-up units: on launchd one agent with RunAtLoad, outside the task labels so sync keeps it, gone
